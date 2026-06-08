@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>USDT Global Net</title>
+    <style>
+        :root {
+            --bg: #1a1a2e;
+            --text: #fff;
+            --btn: #f39c12;
+            --card: #16213e;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 20px;
+            margin: 0;
+            text-align: center;
+        }
+        .logo {
+            font-size: 28px;
+            font-weight: bold;
+            background: linear-gradient(135deg, #f1c40f, #e67e22);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 20px;
+        }
+        .card {
+            background: var(--card);
+            border-radius: 16px;
+            padding: 20px;
+            margin: 15px 0;
+            text-align: left;
+        }
+        input, select {
+            width: 100%;
+            padding: 12px;
+            border-radius: 10px;
+            border: none;
+            background: #0f3460;
+            color: white;
+            margin-top: 5px;
+            font-size: 16px;
+        }
+        button {
+            background: linear-gradient(135deg, #f1c40f, #e67e22);
+            color: #000;
+            border: none;
+            padding: 14px;
+            width: 100%;
+            border-radius: 12px;
+            font-size: 18px;
+            font-weight: bold;
+            margin-top: 15px;
+            cursor: pointer;
+        }
+        .hidden { display: none; }
+        #mainMenu { text-align: left; }
+        .wheel-container { text-align: center; margin: 30px 0; }
+        #wheel {
+            width: 150px;
+            height: 150px;
+            border-radius: 50%;
+            background: conic-gradient(#f1c40f 0% 25%, #e67e22 25% 50%, #2ecc71 50% 75%, #e74c3c 75% 100%);
+            margin: 0 auto;
+            transition: transform 3s ease-out;
+        }
+        .spin-btn { background: #e67e22; color: white; }
+        .rate-item { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #2c3e50; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <!-- Экран регистрации -->
+        <div id="registerScreen">
+            <div class="logo">USDT Global Net</div>
+            <div class="sub">Заполните анкету для доступа</div>
+            <div class="card">
+                <input type="text" id="firstName" placeholder="Имя">
+                <input type="text" id="lastName" placeholder="Фамилия" style="margin-top:10px">
+                <input type="number" id="amount" placeholder="Сумма обмена ($)" min="500" style="margin-top:10px">
+                <select id="direction" style="margin-top:10px">
+                    <option value="crypto_to_fiat">Крипто → Фиат</option>
+                    <option value="fiat_to_crypto">Фиат → Крипто</option>
+                </select>
+                <input type="text" id="city" placeholder="Город" style="margin-top:10px">
+                <input type="email" id="email" placeholder="Email" style="margin-top:10px">
+            </div>
+            <button onclick="register()">Отправить заявку</button>
+        </div>
+
+        <!-- Экран подтверждения кода -->
+        <div id="verifyScreen" class="hidden">
+            <div class="logo">Подтверждение</div>
+            <p>На ваш email отправлен код. Введите его ниже:</p>
+            <input type="text" id="codeInput" placeholder="Код из 6 цифр">
+            <button onclick="verifyCode()">Подтвердить</button>
+        </div>
+
+        <!-- Главное меню -->
+        <div id="mainMenu" class="hidden">
+            <div class="logo">Главное меню</div>
+            <div class="card">
+                <h3>Курсы валют</h3>
+                <div id="rates"></div>
+            </div>
+            <div class="card">
+                <h3>Колесо фортуны</h3>
+                <p>Крутите раз в день и получите бонус к обмену!</p>
+                <div class="wheel-container">
+                    <div id="wheel"></div>
+                </div>
+                <button id="spinButton" class="spin-btn" onclick="spin()">Крутить</button>
+                <p id="spinResult" style="text-align:center; margin-top:10px"></p>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+
+        const SERVER_URL = "https://usdtglobal.pythonanywhere.com";
+
+        const user = tg.initDataUnsafe?.user;
+        const telegramId = user?.id;
+
+        // Проверка статуса при загрузке
+        (async () => {
+            if (telegramId) {
+                try {
+                    const resp = await fetch(`${SERVER_URL}/api/status?telegram_id=${telegramId}`);
+                    const data = await resp.json();
+                    if (data.verified) {
+                        showMainMenu();
+                        return;
+                    }
+                } catch (e) {}
+            }
+            showRegister();
+        })();
+
+        function showRegister() {
+            document.getElementById('registerScreen').classList.remove('hidden');
+            document.getElementById('verifyScreen').classList.add('hidden');
+            document.getElementById('mainMenu').classList.add('hidden');
+        }
+        function showVerify() {
+            document.getElementById('registerScreen').classList.add('hidden');
+            document.getElementById('verifyScreen').classList.remove('hidden');
+            document.getElementById('mainMenu').classList.add('hidden');
+        }
+        function showMainMenu() {
+            document.getElementById('registerScreen').classList.add('hidden');
+            document.getElementById('verifyScreen').classList.add('hidden');
+            document.getElementById('mainMenu').classList.remove('hidden');
+            loadRates();
+        }
+
+        async function register() {
+            const data = {
+                telegram_id: telegramId,
+                first_name: document.getElementById('firstName').value,
+                last_name: document.getElementById('lastName').value,
+                email: document.getElementById('email').value,
+                city: document.getElementById('city').value,
+            };
+            try {
+                const resp = await fetch(`${SERVER_URL}/api/register`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(data)
+                });
+                if (resp.ok) {
+                    showVerify();
+                } else {
+                    const err = await resp.json();
+                    alert(err.message || 'Ошибка регистрации');
+                }
+            } catch (e) {
+                alert('Ошибка соединения с сервером');
+            }
+        }
+
+        async function verifyCode() {
+            const code = document.getElementById('codeInput').value;
+            try {
+                const resp = await fetch(`${SERVER_URL}/api/verify`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({telegram_id: telegramId, code})
+                });
+                const result = await resp.json();
+                if (result.verified) {
+                    showMainMenu();
+                } else {
+                    alert(result.message || 'Неверный код или истек срок');
+                }
+            } catch (e) {
+                alert('Ошибка соединения с сервером');
+            }
+        }
+
+        async function loadRates() {
+            try {
+                const resp = await fetch(`${SERVER_URL}/api/rate`);
+                const rates = await resp.json();
+                const container = document.getElementById('rates');
+                container.innerHTML = '';
+                for (const [pair, val] of Object.entries(rates)) {
+                    container.innerHTML += `<div class="rate-item"><span>${pair}</span><span>${val}</span></div>`;
+                }
+            } catch (e) {}
+        }
+
+        async function spin() {
+            try {
+                const resp = await fetch(`${SERVER_URL}/api/spin`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({telegram_id: telegramId})
+                });
+                const result = await resp.json();
+                if (resp.ok) {
+                    const wheel = document.getElementById('wheel');
+                    wheel.style.transform = 'rotate(3600deg)';
+                    setTimeout(() => {
+                        wheel.style.transform = 'rotate(0deg)';
+                        document.getElementById('spinResult').innerText = `Ваш бонус: +${result.bonus}%`;
+                    }, 3000);
+                } else {
+                    alert(result.message || 'Ошибка');
+                }
+            } catch (e) {
+                alert('Ошибка соединения с сервером');
+            }
+        }
+    </script>
+</body>
+</html>
